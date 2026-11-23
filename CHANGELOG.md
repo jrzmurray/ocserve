@@ -23,6 +23,8 @@ named `D-*` row in the ledger at `PLAN.md` section 18.
   `D-V2-IMAGE-GEN`, `D-V2-FLAG-TOOLS`).
 
 ### Fixed
+
+
 - `GET /api/shell/{id}` (and the spawn response) reports the exit status as
   `exit`, the field the upstream `Shell.Info` schema defines, and leaves it out
   while the shell runs. It was emitted as `exitCode`, so a client that judges
@@ -96,6 +98,7 @@ named `D-*` row in the ledger at `PLAN.md` section 18.
   dead process are closed at boot with a terminal event and released
   (`D-V2-BOOT-CLOSE`).
 
+<<<<<<< HEAD
 ### Fixed (model catalog)
 - The models.dev catalog is now scoped to providers this server can actually
   serve, which cuts resident memory for a typical catalog by roughly two
@@ -170,6 +173,15 @@ named `D-*` row in the ledger at `PLAN.md` section 18.
   GitHub Actions (CodeQL 4.39.4 as one unit, scorecard 2.6.0,
   dependency-review 5.0.1). `url` 2.5.9 carries RUSTSEC-2026-0592.
 
+=======
+- On macOS the process RSS gauges (`ocserve_rss_bytes`, peak, per-prompt
+  deltas) now report the current process through Mach `task_info`; they were
+  absent because the read was `/proc`-only. RSS reads go through one seam,
+  `ocserve_store::platform::rss_of_pid`. The cgroup partition unit tests no
+  longer need `/proc` and the SIGTERM drain test no longer asserts on `/proc`,
+  so both run on macOS. Reading another process's RSS on macOS still returns
+  nothing (it needs task-port privileges).
+>>>>>>> de1618b (fix(platform): read RSS and test identity portably on macOS)
 
 ### Credits
 - The v2 turn-lifecycle fixes are [@glanzel](https://github.com/glanzel)'s
