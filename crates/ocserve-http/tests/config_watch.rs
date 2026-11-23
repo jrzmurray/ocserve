@@ -391,3 +391,37 @@ async fn watch_loop_polls_edits_and_disabled_is_inert() {
     assert_eq!(got, 2, "watch loop applies the external edit");
     on.abort();
 }
+
+#[tokio::test]
+async fn opencode_shared_db_active_key_change_triggers_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("opencode.db");
+    let conn = ocserve_store::pragma::create_new(&db).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE credential (
+            id TEXT PRIMARY KEY, integration_id TEXT, value TEXT NOT NULL,
+            active INTEGER, time_updated INTEGER
+        );",
+    )
+    .unwrap();
+    let st = state(dir.path(), Payloads::default());
+    {
+        let mut w = st.watch.write();
+        w.opencode_auth_db = Some(db.clone());
+    }
+    observe(&st);
+    assert!(
+        !ocserve_http::watch::changed(&st),
+        "no credential change, no reload"
+    );
+
+    conn.execute(
+        "INSERT INTO credential VALUES ('a', 'opencode-go', '{\"type\":\"key\",\"key\":\"k1\"}', 1, 1)",
+        [],
+    )
+    .unwrap();
+    assert!(
+        ocserve_http::watch::changed(&st),
+        "a new active key in OpenCode's shared database requests a reload"
+    );
+}

@@ -36,7 +36,12 @@ pub fn legacy_db_path() -> PathBuf {
         return PathBuf::from(p);
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-    PathBuf::from(home).join(".local/share/opencode/opencode.db")
+    let xdg_data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    legacy_db_path_for(std::path::Path::new(&home), xdg_data_home.as_deref())
+}
+
+fn legacy_db_path_for(home: &std::path::Path, xdg_data_home: Option<&std::path::Path>) -> PathBuf {
+    ocserve_store::platform::opencode_data_dir_for(home, xdg_data_home).join("opencode.db")
 }
 
 /// One sync pass (env-configured source). `Err` = source unavailable
@@ -354,4 +359,23 @@ pub fn sync_tick_at(st: &Arc<AppState>, legacy_path: &std::path::Path) -> Result
         }
     }
     Ok(stats)
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_sync_db_uses_xdg_path_and_home_fallback() {
+        let home = tempfile::tempdir().unwrap();
+        let xdg_data_home = tempfile::tempdir().unwrap();
+        assert_eq!(
+            legacy_db_path_for(home.path(), Some(xdg_data_home.path())),
+            xdg_data_home.path().join("opencode/opencode.db")
+        );
+        assert_eq!(
+            legacy_db_path_for(home.path(), None),
+            home.path().join(".local/share/opencode/opencode.db")
+        );
+    }
 }

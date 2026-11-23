@@ -30,6 +30,12 @@ pub fn opencode_data_dir_for(home: &Path, xdg_data_home: Option<&Path>) -> PathB
     }
 }
 
+/// Shared OpenCode data directory, respecting its `XDG_DATA_HOME` precedence.
+pub fn opencode_data_dir(home: &Path) -> PathBuf {
+    let xdg_data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    opencode_data_dir_for(home, xdg_data_home.as_deref())
+}
+
 /// The user's home directory, or `None` when the platform gives us nothing.
 ///
 /// Precedence: `OCSERVE_HOME` (explicit override, also what harnesses set) →
