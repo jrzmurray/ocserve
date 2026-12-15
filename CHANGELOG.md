@@ -23,6 +23,13 @@ named `D-*` row in the ledger at `PLAN.md` section 18.
   `D-V2-IMAGE-GEN`, `D-V2-FLAG-TOOLS`).
 
 ### Fixed
+- On macOS the process RSS gauges (`ocserve_rss_bytes`, peak, per-prompt
+  deltas) now report the current process through Mach `task_info`; they were
+  absent because the read was `/proc`-only. RSS reads go through one seam,
+  `ocserve_store::platform::rss_of_pid`. The cgroup partition unit tests no
+  longer need `/proc` and the SIGTERM drain test no longer asserts on `/proc`,
+  so both run on macOS. Reading another process's RSS on macOS still returns
+
 - On macOS the contained-spawn shell wrapper wrote to `/proc/self/oom_score_adj`
   and appended `No such file or directory` to every bash tool result. The
   wrapper is now used on Linux only (`K-CONTAIN`).
