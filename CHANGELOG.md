@@ -23,6 +23,21 @@ named `D-*` row in the ledger at `PLAN.md` section 18.
   `D-V2-IMAGE-GEN`, `D-V2-FLAG-TOOLS`).
 
 ### Fixed
+- On macOS the contained-spawn shell wrapper wrote to `/proc/self/oom_score_adj`
+  and appended `No such file or directory` to every bash tool result. The
+  wrapper is now used on Linux only (`K-CONTAIN`).
+- A v2 turn now closes the way upstream does, so a loop-guard ask or a dead
+  process cannot leave a session looking busy. `session.execution.*` frames
+  carry `sessionID` inside `data` (v2 clients filter on it and dropped the
+  events, falling back to their 5 s poll); `execution.failed` uses the flat
+  `{type,message}` error shape; a declined permission or loop-guard ask
+  (including the post-exec spiral detector) stops the turn with the executed
+  results intact and `finish:"stop"` instead of failing the execution; the
+  300 s permission auto-reject is gone (upstream waits unbounded);
+  `/api/session/active` reports live drains only, and claims orphaned by a
+  dead process are closed at boot with a terminal event and released
+  (`D-V2-BOOT-CLOSE`).
+
 - `POST /api/worktree` now creates the branch named by `branch` when it is not
   an existing ref, and checks an existing ref out detached as before. The
   remote task dispatcher sends a fresh `ai/agent/<id>` name; treating it as an
