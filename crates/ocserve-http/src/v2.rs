@@ -595,11 +595,14 @@ pub async fn fs_list(
     // Containment (the 2026-10-11 traversal fix): resolve + canonicalize and
     // reject a path that escapes the project root. `git rev-parse`-style
     // lexical `..` never listed /etc on freeze (it 500s); ocserve listed it.
-    let dir = resolve_within(&base, &rel).map_err(|_| ApiError {
-        status: StatusCode::BAD_REQUEST,
-        name: "BadRequest",
-        message: "path escapes the project directory".into(),
-    })?;
+    // Dir kind: listing a directory (including "." itself) must not trip the
+    // regular-file requirement File opens carry (measured: path=. -> 400).
+    let dir =
+        resolve_within(&base, &rel, crate::containment::OpenKind::Dir).map_err(|_| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            name: "BadRequest",
+            message: "path escapes the project directory".into(),
+        })?;
     let entries = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<Value>> {
         let mut out = Vec::new();
         let rd = std::fs::read_dir(&dir)?;
@@ -641,6 +644,7 @@ pub async fn fs_list(
 pub(crate) fn resolve_within(
     base: &std::path::Path,
     rel: &str,
+    kind: crate::containment::OpenKind,
 ) -> std::io::Result<std::path::PathBuf> {
     // One containment rule for both wire families (containment.rs). The v2
     // writer previously had its own deepest-existing-ancestor check while the
@@ -649,7 +653,7 @@ pub(crate) fn resolve_within(
     use crate::containment::{OpenError, OpenKind, open_within};
     // A path that does not exist yet is legitimate for the writer, so a read
     // failure here is not fatal: verify the deepest existing ancestor instead.
-    match open_within(base, rel, OpenKind::File) {
+    match open_within(base, rel, kind) {
         Ok(c) => Ok(c.path().to_path_buf()),
         Err(OpenError::Escape) | Err(OpenError::Invalid(_)) => Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
@@ -7323,7 +7327,7 @@ pub async fn fs_watch(
     // reference resolves the path against the session location and never
     // watches outside it, so `/etc/hostname` is "not found" from a project.
     let base = std::path::PathBuf::from(st.paths["directory"].as_str().unwrap_or("/"));
-    let resolved = match resolve_within(&base, path) {
+    let resolved = match resolve_within(&base, path, crate::containment::OpenKind::File) {
         Ok(p) => p,
         Err(_) => {
             return Err(crate::HttpError::TaggedData {
