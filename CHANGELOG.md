@@ -4,6 +4,17 @@ All notable changes to ocserve. The wire contract targets the frozen opencode
 1.19.5 release and the v2 surface the 2.2.5 client; anything that differs is a
 named `D-*` row in the ledger at `PLAN.md` section 18.
 
+## Unreleased
+
+### Added
+- Active API keys from OpenCode 2.x's shared credential database are read as
+  the lowest-precedence auth source (bounded 256 rows / 16 KiB values,
+  dedicated read-only opener, absent≠unreadable with
+  `ocserve_foreign_auth_read_total`), behind the
+  `OCSERVE_OPENCODE_CREDENTIALS=0` kill switch. Config, `auth.json`, and
+  ocserve's own credential table all win over it; keys never appear in
+  provider payloads. (`D-V2-LEGACY-AUTH` for skipped OAuth entries.)
+
 ## 0.7.6 - 2026-11-27
 
 ### Added (OpenCode v2 compatibility)
