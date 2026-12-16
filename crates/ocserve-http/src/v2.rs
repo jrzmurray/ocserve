@@ -650,7 +650,7 @@ pub(crate) fn resolve_within(
     // writer previously had its own deepest-existing-ancestor check while the
     // v1 reader had a weaker lexical fallback; two implementations of a
     // security boundary is the defect, not the fix.
-    use crate::containment::{OpenError, OpenKind, open_within};
+    use crate::containment::{OpenError, open_within};
     // A path that does not exist yet is legitimate for the writer, so a read
     // failure here is not fatal: verify the deepest existing ancestor instead.
     match open_within(base, rel, kind) {
