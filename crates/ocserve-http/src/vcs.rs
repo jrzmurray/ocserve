@@ -190,8 +190,10 @@ fn run_git(dir: &str, args: &[&str]) -> Option<(String, i32)> {
 /// only progress lines. This keeps stderr, and names the signal when git was
 /// killed (the kernel OOM killer sends SIGKILL).
 fn run_git_checked(dir: &str, args: &[&str]) -> Result<(), String> {
-    let out = ocserve_store::cgroup::command("git", "tools")
-        .current_dir(dir)
+    // Via git_command, NOT cgroup::command directly: worktree add/remove run
+    // in client-named directories, so bypassing git_command would drop every
+    // GIT_SAFETY flag (post-checkout hook ran, measured 2026-12-16).
+    let out = git_command(dir)
         .args(args)
         .output()
         .map_err(|e| format!("git failed to spawn: {e}"))?;
@@ -1039,6 +1041,98 @@ mod tests {
         assert!(
             !marker2.exists(),
             "textconv filter ran through run_git: --no-ext-diff does not suppress it"
+        );
+    }
+
+    /// `worktree add` and `worktree remove` take client-named directories too.
+    /// They once ran a bare command (no GIT_SAFETY), so a repo's
+    /// `core.hooksPath` post-checkout hook ran on add, and `core.fsmonitor`
+    /// ran on a non-force remove. Each vector has a bare-git positive control
+    /// so a "blocked" result cannot come from a hook that never ran.
+    #[test]
+    fn worktree_calls_carry_git_safety() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("repo");
+        std::fs::create_dir(&dir).unwrap();
+        sh(&dir, &["init", "-q", "."]);
+        for (k, v) in [("user.email", "t@example.com"), ("user.name", "t")] {
+            sh(&dir, &["config", k, v]);
+        }
+        std::fs::write(dir.join("f.txt"), "a\n").unwrap();
+        sh(&dir, &["add", "-A"]);
+        sh(&dir, &["commit", "-qm", "init"]);
+        let d = dir.to_str().unwrap();
+
+        // ---- add: post-checkout via core.hooksPath ----
+        let hooks = tmp.path().join("hooks");
+        std::fs::create_dir(&hooks).unwrap();
+        let add_marker = tmp.path().join("post-checkout-ran");
+        let hook = hooks.join("post-checkout");
+        std::fs::write(
+            &hook,
+            format!("#!/bin/sh\ntouch {}\n", add_marker.display()),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        sh(&dir, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
+
+        let bare_wt = tmp.path().join("bare-wt");
+        sh(
+            &dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                bare_wt.to_str().unwrap(),
+            ],
+        );
+        assert!(
+            add_marker.exists(),
+            "fixture invalid: bare worktree add did not run the post-checkout hook"
+        );
+        std::fs::remove_file(&add_marker).unwrap();
+
+        let guarded_wt = tmp.path().join("guarded-wt");
+        worktree_add(d, guarded_wt.to_str().unwrap(), None).unwrap();
+        assert!(
+            !add_marker.exists(),
+            "post-checkout hook ran through worktree_add: a client-named directory can execute code"
+        );
+        sh(&dir, &["config", "--unset", "core.hooksPath"]);
+
+        // ---- remove: core.fsmonitor on a non-force remove ----
+        let fsm = arm_hook(tmp.path(), "fsm");
+        let fsm_marker = tmp.path().join("fsm");
+        let other_wt = tmp.path().join("other-wt");
+        sh(
+            &dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                other_wt.to_str().unwrap(),
+            ],
+        );
+        sh(&dir, &["config", "core.fsmonitor", fsm.to_str().unwrap()]);
+
+        // positive control: bare non-force remove runs the fsmonitor hook
+        sh(&dir, &["worktree", "remove", other_wt.to_str().unwrap()]);
+        assert!(
+            fsm_marker.exists(),
+            "fixture invalid: bare worktree remove did not run core.fsmonitor"
+        );
+        std::fs::remove_file(&fsm_marker).unwrap();
+
+        worktree_remove(d, guarded_wt.to_str().unwrap(), false).unwrap();
+        assert!(
+            !fsm_marker.exists(),
+            "core.fsmonitor ran through worktree_remove: a client-named directory can execute code"
         );
     }
 }
